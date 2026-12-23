@@ -6,84 +6,378 @@
   <title>Room Scanner</title>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, sans-serif; background: #101418; color: #f4f7fb; }
-    main { max-width: 720px; margin: 0 auto; padding: 24px 16px; }
-    h1 { margin-top: 0; }
-    video { width: 100%; min-height: 240px; background: #000; border-radius: 12px; object-fit: cover; }
-    .controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
-    button, a.button { border: 0; border-radius: 10px; padding: 12px 16px; font: inherit; font-weight: 600; color: #fff; background: #2563eb; text-decoration: none; cursor: pointer; }
-    button.secondary, a.button.secondary { background: #374151; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #101418; color: #f4f7fb; line-height: 1.5; }
+    main { max-width: 760px; margin: 0 auto; padding: 24px 16px 40px; }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    h2 { margin-top: 0; font-size: 20px; }
+    p { margin: 8px 0; }
+    .card { margin-top: 18px; padding: 16px; background: #181f26; border: 1px solid #273441; border-radius: 16px; }
+    video { display: block; width: 100%; min-height: 240px; max-height: 70vh; background: #000; border-radius: 12px; object-fit: contain; }
+    video[hidden] { display: none; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    button, .button { min-height: 46px; border: 0; border-radius: 10px; padding: 12px 16px; font: inherit; font-weight: 650; color: #fff; background: #2563eb; text-decoration: none; cursor: pointer; }
+    button.secondary, .button.secondary { background: #374151; }
     button:disabled { opacity: .45; cursor: not-allowed; }
-    #status { min-height: 24px; color: #cbd5e1; }
-    .note { color: #94a3b8; line-height: 1.5; }
+    a { color: #93c5fd; }
+    #status { min-height: 28px; color: #cbd5e1; }
+    .meta { display: flex; flex-wrap: wrap; gap: 16px; color: #cbd5e1; }
+    ol { padding-left: 22px; }
+    li { margin: 8px 0; }
+    .note { color: #aebccc; }
   </style>
 </head>
 <body>
   <main>
     <h1>Room Scanner</h1>
-    <p>Запись видео с основной камеры. Видео остаётся на твоём устройстве.</p>
-    <video id="preview" autoplay playsinline muted></video>
-    <div class="controls">
-      <button id="camera">Включить камеру</button>
-      <button id="record" class="secondary" disabled>Записать</button>
-      <button id="stop" class="secondary" disabled>Стоп</button>
-      <a id="download" class="button secondary" download="room-video">Скачать видео</a>
-    </div>
-    <p id="status">Камера выключена.</p>
-    <p class="note">Для создания 3D-модели загрузи видео вручную на <a href="https://poly.cam/tools/photogrammetry" target="_blank" rel="noopener">Polycam Photogrammetry</a>. Бесплатно модель можно скачать в GLTF.</p>
+    <p>Запись комнаты с Honor 9X Lite и подготовка файлов для Polycam.</p>
+    <section class="card">
+      <video id="preview" autoplay playsinline muted></video>
+      <video id="playback" controls playsinline hidden></video>
+      <div class="meta">
+        <span id="timer">00:00 / 03:00</span>
+        <span id="frameCount">Фото: 0</span>
+      </div>
+      <div class="controls">
+        <button id="camera">Включить камеру</button>
+        <button id="record" class="secondary" disabled>Записать</button>
+        <button id="stop" class="secondary" disabled>Стоп</button>
+        <button id="downloadVideo" class="secondary" disabled>Скачать видео</button>
+        <button id="downloadFrames" disabled>Скачать фото ZIP</button>
+      </div>
+      <p id="status" role="status">Камера выключена.</p>
+    </section>
+    <section class="card">
+      <h2>Как получить 3D-модель</h2>
+      <ol>
+        <li>Открой эту страницу по HTTPS и включи камеру.</li>
+        <li>Сними комнату медленно: по периметру, из центра на стены и крупные детали. Нужны перекрывающиеся кадры.</li>
+        <li>Нажми «Стоп», затем скачай видео MP4 или ZIP с фотографиями.</li>
+        <li>Открой <a href="https://poly.cam/tools/photogrammetry" target="_blank" rel="noopener">Polycam Photogrammetry</a>, выбери создание модели из видео или фото и загрузи файл.</li>
+        <li>Выбери Photogrammetry, дождись обработки и скачай модель в GLTF.</li>
+      </ol>
+      <a class="button secondary" href="https://poly.cam/tools/photogrammetry" target="_blank" rel="noopener">Открыть Polycam</a>
+    </section>
+    <section class="card note">
+      <p>Бесплатный тариф Polycam: видео до 3 минут или до 150 фото, экспорт GLTF. Если браузер Honor записывает WebM, загружай ZIP с JPEG: Polycam принимает JPEG, но не WebM.</p>
+      <p>API-ключи и backend не нужны. Видео и фото не отправляются из этой страницы; ты загружаешь их в Polycam вручную.</p>
+    </section>
   </main>
   <script>
     const preview = document.getElementById('preview');
+    const playback = document.getElementById('playback');
     const cameraButton = document.getElementById('camera');
     const recordButton = document.getElementById('record');
     const stopButton = document.getElementById('stop');
-    const downloadLink = document.getElementById('download');
+    const downloadVideoButton = document.getElementById('downloadVideo');
+    const downloadFramesButton = document.getElementById('downloadFrames');
     const statusText = document.getElementById('status');
+    const timerText = document.getElementById('timer');
+    const frameCountText = document.getElementById('frameCount');
+    const frameCanvas = document.createElement('canvas');
+    const frameContext = frameCanvas.getContext('2d', { alpha: false });
     let stream = null;
     let recorder = null;
     let chunks = [];
     let recording = false;
+    let recordStartedAt = 0;
+    let timerInterval = null;
+    let frameInterval = null;
+    let firstFrameTimeout = null;
+    let frames = [];
+    let pendingFrames = 0;
+    let videoBlob = null;
+    let videoUrl = null;
+    let videoExtension = 'webm';
 
-    cameraButton.addEventListener('click', async () => {
+    function setStatus(message) {
+      statusText.textContent = message;
+    }
+
+    function formatTime(totalSeconds) {
+      const minutes = Math.floor(totalSeconds / 60);
+      const seconds = totalSeconds % 60;
+      return String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0');
+    }
+
+    function updateTimer() {
+      const elapsed = Math.min(180, Math.floor((Date.now() - recordStartedAt) / 1000));
+      timerText.textContent = formatTime(elapsed) + ' / 03:00';
+      if (elapsed >= 180) stopRecording();
+    }
+
+    function supportedMimeType() {
+      const types = [
+        'video/mp4;codecs=avc1.42E01E',
+        'video/mp4',
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm'
+      ];
+      return types.find(type => MediaRecorder.isTypeSupported(type)) || '';
+    }
+
+    async function startCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus('Камера доступна только по HTTPS. Открой страницу через GitHub Pages.');
+        return;
+      }
+      cameraButton.disabled = true;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' } },
-          audio: true
+          audio: false
         });
         preview.srcObject = stream;
-        cameraButton.disabled = true;
+        await preview.play();
+        cameraButton.textContent = 'Выключить камеру';
+        cameraButton.disabled = false;
         recordButton.disabled = false;
-        statusText.textContent = 'Камера включена.';
+        setStatus('Камера включена.');
       } catch (error) {
-        statusText.textContent = 'Не удалось открыть камеру. Проверь доступ и HTTPS.';
+        stream = null;
+        cameraButton.disabled = false;
+        setStatus('Не удалось открыть камеру. Разреши доступ к камере и проверь HTTPS.');
       }
-    });
+    }
 
-    recordButton.addEventListener('click', () => {
+    function stopCamera() {
+      if (recording) stopRecording();
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+      preview.srcObject = null;
+      cameraButton.textContent = 'Включить камеру';
+      cameraButton.disabled = false;
+      recordButton.disabled = true;
+      stopButton.disabled = true;
+      setStatus('Камера выключена.');
+    }
+
+    function updateFrameCount() {
+      frameCountText.textContent = 'Фото: ' + frames.length;
+      downloadFramesButton.disabled = frames.length === 0;
+    }
+
+    function captureFrame() {
+      if (!recording || frames.length + pendingFrames >= 150) return;
+      if (preview.readyState < 2 || !preview.videoWidth || !preview.videoHeight) return;
+      const scale = Math.min(1, 1280 / preview.videoWidth);
+      const width = Math.round(preview.videoWidth * scale);
+      const height = Math.round(preview.videoHeight * scale);
+      if (frameCanvas.width !== width) frameCanvas.width = width;
+      if (frameCanvas.height !== height) frameCanvas.height = height;
+      frameContext.drawImage(preview, 0, 0, width, height);
+      pendingFrames += 1;
+      frameCanvas.toBlob(blob => {
+        pendingFrames -= 1;
+        if (blob) {
+          frames.push(blob);
+          updateFrameCount();
+        }
+      }, 'image/jpeg', 0.85);
+    }
+
+    function startRecording() {
+      if (!stream || recording) return;
+      if (!window.MediaRecorder) {
+        setStatus('Этот браузер не поддерживает запись видео.');
+        return;
+      }
       chunks = [];
-      recorder = new MediaRecorder(stream);
+      frames = [];
+      pendingFrames = 0;
+      videoBlob = null;
+      updateFrameCount();
+      if (videoUrl) {
+        URL.revokeObjectURL(videoUrl);
+        videoUrl = null;
+      }
+      playback.hidden = true;
+      playback.removeAttribute('src');
+      playback.load();
+      const mimeType = supportedMimeType();
+      recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       recorder.addEventListener('dataavailable', event => {
         if (event.data.size > 0) chunks.push(event.data);
       });
       recorder.addEventListener('stop', () => {
-        const blob = new Blob(chunks, { type: recorder.mimeType });
-        downloadLink.href = URL.createObjectURL(blob);
-        downloadLink.download = 'room-video.' + (recorder.mimeType.includes('mp4') ? 'mp4' : 'webm');
-        downloadLink.classList.remove('secondary');
-        recording = false;
+        const type = recorder.mimeType || 'video/webm';
+        videoBlob = new Blob(chunks, { type });
+        videoExtension = type.includes('mp4') ? 'mp4' : 'webm';
+        if (videoUrl) URL.revokeObjectURL(videoUrl);
+        videoUrl = URL.createObjectURL(videoBlob);
+        playback.src = videoUrl;
+        playback.hidden = false;
+        downloadVideoButton.disabled = false;
+        downloadFramesButton.disabled = frames.length === 0;
         recordButton.disabled = false;
         stopButton.disabled = true;
-        statusText.textContent = 'Видео готово. Его можно скачать.';
+        cameraButton.disabled = false;
+        setStatus(type.includes('mp4')
+          ? 'Видео готово. Можно скачать MP4 или ZIP с фото.'
+          : 'Видео готово в WebM. Для Polycam скачай ZIP с JPEG.');
       });
-      recorder.start();
+      recorder.start(1000);
       recording = true;
+      recordStartedAt = Date.now();
       recordButton.disabled = true;
       stopButton.disabled = false;
-      statusText.textContent = 'Идёт запись...';
-    });
+      cameraButton.disabled = true;
+      downloadVideoButton.disabled = true;
+      downloadFramesButton.disabled = true;
+      timerText.textContent = '00:00 / 03:00';
+      timerInterval = setInterval(updateTimer, 250);
+      frameInterval = setInterval(captureFrame, 2000);
+      firstFrameTimeout = setTimeout(captureFrame, 500);
+      setStatus('Идёт запись. Кадры сохраняются автоматически.');
+    }
 
-    stopButton.addEventListener('click', () => {
-      if (recording && recorder.state !== 'inactive') recorder.stop();
+    function stopRecording() {
+      if (!recording) return;
+      recording = false;
+      clearInterval(timerInterval);
+      clearInterval(frameInterval);
+      clearTimeout(firstFrameTimeout);
+      timerInterval = null;
+      frameInterval = null;
+      firstFrameTimeout = null;
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+      recordButton.disabled = true;
+      stopButton.disabled = true;
+      cameraButton.disabled = false;
+      setStatus('Сохраняю видео...');
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
+    const crcTable = (() => {
+      const table = new Uint32Array(256);
+      for (let n = 0; n < 256; n += 1) {
+        let value = n;
+        for (let bit = 0; bit < 8; bit += 1) {
+          value = (value & 1) ? 0xEDB88320 ^ (value >>> 1) : value >>> 1;
+        }
+        table[n] = value >>> 0;
+      }
+      return table;
+    })();
+
+    function crc32(data) {
+      let crc = 0xFFFFFFFF;
+      for (let index = 0; index < data.length; index += 1) {
+        crc = crcTable[(crc ^ data[index]) & 0xFF] ^ (crc >>> 8);
+      }
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function dosDateTime(date) {
+      const time = ((date.getHours() & 31) << 11) | ((date.getMinutes() & 63) << 5) | (Math.floor(date.getSeconds() / 2) & 31);
+      const day = (((date.getFullYear() - 1980) & 127) << 9) | (((date.getMonth() + 1) & 15) << 5) | (date.getDate() & 31);
+      return { time, day };
+    }
+
+    async function createZip(files) {
+      const parts = [];
+      const centralParts = [];
+      const encoder = new TextEncoder();
+      const { time, day } = dosDateTime(new Date());
+      let offset = 0;
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index];
+        const name = encoder.encode(file.name);
+        const data = new Uint8Array(await file.blob.arrayBuffer());
+        const crc = crc32(data);
+        const localHeader = new Uint8Array(30 + name.length);
+        const localView = new DataView(localHeader.buffer);
+        localView.setUint32(0, 0x04034B50, true);
+        localView.setUint16(4, 20, true);
+        localView.setUint16(6, 0x0800, true);
+        localView.setUint16(8, 0, true);
+        localView.setUint16(10, time, true);
+        localView.setUint16(12, day, true);
+        localView.setUint32(14, crc, true);
+        localView.setUint32(18, data.length, true);
+        localView.setUint32(22, data.length, true);
+        localView.setUint16(26, name.length, true);
+        localView.setUint16(28, 0, true);
+        localHeader.set(name, 30);
+        parts.push(localHeader, data);
+        const centralHeader = new Uint8Array(46 + name.length);
+        const centralView = new DataView(centralHeader.buffer);
+        centralView.setUint32(0, 0x02014B50, true);
+        centralView.setUint16(4, 20, true);
+        centralView.setUint16(6, 20, true);
+        centralView.setUint16(8, 0x0800, true);
+        centralView.setUint16(10, 0, true);
+        centralView.setUint16(12, time, true);
+        centralView.setUint16(14, day, true);
+        centralView.setUint32(16, crc, true);
+        centralView.setUint32(20, data.length, true);
+        centralView.setUint32(24, data.length, true);
+        centralView.setUint16(28, name.length, true);
+        centralView.setUint16(30, 0, true);
+        centralView.setUint16(32, 0, true);
+        centralView.setUint16(34, 0, true);
+        centralView.setUint16(36, 0, true);
+        centralView.setUint32(38, 0, true);
+        centralView.setUint32(42, offset, true);
+        centralHeader.set(name, 46);
+        centralParts.push(centralHeader);
+        offset += localHeader.length + data.length;
+      }
+      const centralSize = centralParts.reduce((total, part) => total + part.length, 0);
+      const end = new Uint8Array(22);
+      const endView = new DataView(end.buffer);
+      endView.setUint32(0, 0x06054B50, true);
+      endView.setUint16(4, 0, true);
+      endView.setUint16(6, 0, true);
+      endView.setUint16(8, files.length, true);
+      endView.setUint16(10, files.length, true);
+      endView.setUint32(12, centralSize, true);
+      endView.setUint32(16, offset, true);
+      endView.setUint16(20, 0, true);
+      return new Blob([...parts, ...centralParts, end], { type: 'application/zip' });
+    }
+
+    cameraButton.addEventListener('click', () => {
+      if (stream) stopCamera();
+      else startCamera();
+    });
+    recordButton.addEventListener('click', startRecording);
+    stopButton.addEventListener('click', stopRecording);
+    downloadVideoButton.addEventListener('click', () => {
+      if (videoBlob) downloadBlob(videoBlob, 'room-video.' + videoExtension);
+    });
+    downloadFramesButton.addEventListener('click', async () => {
+      if (frames.length === 0) return;
+      downloadFramesButton.disabled = true;
+      setStatus('Создаю ZIP с фото...');
+      try {
+        const files = frames.map((blob, index) => ({
+          name: 'frame-' + String(index + 1).padStart(3, '0') + '.jpg',
+          blob
+        }));
+        const zip = await createZip(files);
+        downloadBlob(zip, 'room-frames.zip');
+        setStatus('ZIP с фото готов. Загрузи его в Polycam.');
+      } catch (error) {
+        setStatus('Не удалось создать ZIP. Попробуй ещё раз.');
+      } finally {
+        downloadFramesButton.disabled = frames.length === 0;
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      if (stream) stopCamera();
     });
   </script>
 </body>
