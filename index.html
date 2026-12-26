@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Room Scanner</title>
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer/dist/model-viewer.min.js"></script>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, sans-serif; background: #101418; color: #f4f7fb; line-height: 1.5; }
@@ -29,7 +30,7 @@
 <body>
   <main>
     <h1>Room Scanner</h1>
-    <p>Запись комнаты с Honor 9X Lite и подготовка файлов для Polycam.</p>
+    <p>Запись комнаты с Honor 9X Lite и автоматическая обработка в 3D-модель.</p>
     <section class="card">
       <video id="preview" autoplay playsinline muted></video>
       <video id="playback" controls playsinline hidden></video>
@@ -43,26 +44,32 @@
         <button id="stop" class="secondary" disabled>Стоп</button>
         <button id="downloadVideo" class="secondary" disabled>Скачать видео</button>
         <button id="downloadFrames" disabled>Скачать фото ZIP</button>
+        <button id="process" class="secondary" disabled>Обработать в 3D</button>
       </div>
       <p id="status" role="status">Камера выключена.</p>
     </section>
+    <section class="card" id="resultCard" hidden>
+      <h2>3D-модель</h2>
+      <model-viewer id="modelViewer" camera-controls auto-rotate interaction-prompt="none" style="width:100%;height:420px;background:#000;border-radius:12px"></model-viewer>
+      <div class="controls">
+        <a id="downloadModel" class="button" href="#" target="_blank" rel="noopener">Скачать GLB</a>
+      </div>
+    </section>
     <section class="card">
-      <h2>Как получить 3D-модель</h2>
+      <h2>Как это работает</h2>
       <ol>
-        <li>Открой эту страницу по HTTPS и включи камеру.</li>
+        <li>Открой страницу по HTTPS и включи камеру.</li>
         <li>Сними комнату медленно: по периметру, из центра на стены и крупные детали. Нужны перекрывающиеся кадры.</li>
-        <li>Нажми «Стоп», затем скачай видео MP4 или ZIP с фотографиями.</li>
-        <li>Открой <a href="https://poly.cam/tools/photogrammetry" target="_blank" rel="noopener">Polycam Photogrammetry</a>, выбери создание модели из видео или фото и загрузи файл.</li>
-        <li>Выбери Photogrammetry, дождись обработки и скачай модель в GLTF.</li>
+        <li>Нажми «Стоп». Браузер автоматически отправит до 60 кадров в бесплатный MapAnything и дождётся GLB.</li>
+        <li>Посмотри модель в браузере и скачай её кнопкой «Скачать GLB».</li>
       </ol>
-      <a class="button secondary" href="https://poly.cam/tools/photogrammetry" target="_blank" rel="noopener">Открыть Polycam</a>
     </section>
     <section class="card note">
-      <p>Бесплатный тариф Polycam: видео до 3 минут или до 150 фото, экспорт GLTF. Если браузер Honor записывает WebM, загружай ZIP с JPEG: Polycam принимает JPEG, но не WebM.</p>
-      <p>API-ключи и backend не нужны. Видео и фото не отправляются из этой страницы; ты загружаешь их в Polycam вручную.</p>
+      <p>Для обработки используется публичный <a href="https://huggingface.co/spaces/facebook/map-anything" target="_blank" rel="noopener">Hugging Face Space facebook/map-anything</a>. Видео и кадры отправляются на его сервер; API-ключ не нужен, но бесплатная GPU-квота может быть занята.</p>
+      <p>Если кадров меньше двух, вместо них загружается записанное видео. Видео и ZIP с фото можно скачать отдельно.</p>
     </section>
   </main>
-  <script>
+  <script type="module">
     const preview = document.getElementById('preview');
     const playback = document.getElementById('playback');
     const cameraButton = document.getElementById('camera');
@@ -73,6 +80,10 @@
     const statusText = document.getElementById('status');
     const timerText = document.getElementById('timer');
     const frameCountText = document.getElementById('frameCount');
+    const processButton = document.getElementById('process');
+    const resultCard = document.getElementById('resultCard');
+    const modelViewer = document.getElementById('modelViewer');
+    const downloadModel = document.getElementById('downloadModel');
     const frameCanvas = document.createElement('canvas');
     const frameContext = frameCanvas.getContext('2d', { alpha: false });
     let stream = null;
@@ -88,6 +99,9 @@
     let videoBlob = null;
     let videoUrl = null;
     let videoExtension = 'webm';
+    let processing = false;
+    let gradioPromise = null;
+    const mapAnythingUrl = 'https://facebook-map-anything.hf.space';
 
     function setStatus(message) {
       statusText.textContent = message;
@@ -179,7 +193,7 @@
     }
 
     function startRecording() {
-      if (!stream || recording) return;
+      if (!stream || recording || processing) return;
       if (!window.MediaRecorder) {
         setStatus('Этот браузер не поддерживает запись видео.');
         return;
@@ -188,6 +202,8 @@
       frames = [];
       pendingFrames = 0;
       videoBlob = null;
+      resultCard.hidden = true;
+      processButton.disabled = true;
       updateFrameCount();
       if (videoUrl) {
         URL.revokeObjectURL(videoUrl);
@@ -214,9 +230,9 @@
         recordButton.disabled = false;
         stopButton.disabled = true;
         cameraButton.disabled = false;
-        setStatus(type.includes('mp4')
-          ? 'Видео готово. Можно скачать MP4 или ZIP с фото.'
-          : 'Видео готово в WebM. Для Polycam скачай ZIP с JPEG.');
+        processButton.disabled = false;
+        setStatus('Видео готово. Запускаю автоматическую обработку...');
+        processRecording();
       });
       recorder.start(1000);
       recording = true;
@@ -245,8 +261,81 @@
       if (recorder && recorder.state !== 'inactive') recorder.stop();
       recordButton.disabled = true;
       stopButton.disabled = true;
+      processButton.disabled = true;
       cameraButton.disabled = false;
       setStatus('Сохраняю видео...');
+    }
+
+    async function getGradio() {
+      if (!gradioPromise) {
+        gradioPromise = (async () => {
+          const module = await import('https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js');
+          const app = await module.Client.connect('facebook/map-anything');
+          return { module, app };
+        })();
+      }
+      try {
+        return await gradioPromise;
+      } catch (error) {
+        gradioPromise = null;
+        throw error;
+      }
+    }
+
+    function framesForProcessing() {
+      const maxFrames = 60;
+      if (frames.length <= maxFrames) return frames;
+      return Array.from({ length: maxFrames }, (_, index) => frames[Math.round(index * (frames.length - 1) / (maxFrames - 1))]);
+    }
+
+    function modelFileUrl(file) {
+      if (!file) throw new Error('Сервис не вернул файл модели.');
+      if (file.url) return new URL(file.url, mapAnythingUrl).href;
+      if (file.path) return new URL('/gradio_api/file=' + file.path, mapAnythingUrl).href;
+      throw new Error('Сервис вернул модель без ссылки.');
+    }
+
+    async function processRecording() {
+      if (processing) return;
+      if (!videoBlob && frames.length === 0) {
+        setStatus('Сначала запиши видео.');
+        return;
+      }
+      processing = true;
+      processButton.disabled = true;
+      recordButton.disabled = true;
+      cameraButton.disabled = true;
+      resultCard.hidden = true;
+      try {
+        const { module, app } = await getGradio();
+        let files;
+        if (frames.length >= 2) {
+          files = framesForProcessing().map((blob, index) => module.handle_file(new File([blob], 'frame-' + String(index + 1).padStart(3, '0') + '.jpg', { type: 'image/jpeg' })));
+          setStatus('Загружаю кадры на бесплатный MapAnything...');
+        } else {
+          const extension = videoExtension === 'mp4' ? 'mp4' : 'webm';
+          const file = new File([videoBlob], 'room-video.' + extension, { type: videoBlob.type });
+          files = [module.handle_file(file)];
+          setStatus('Загружаю видео на бесплатный MapAnything...');
+        }
+        await app.predict('/update_gallery_on_unified_upload', [files, 1.0]);
+        setStatus('Обрабатываю 3D-модель. Обычно это занимает до 2 минут...');
+        const result = await app.predict('/gradio_demo', ['All', true, false, false, true, true]);
+        const modelUrl = modelFileUrl(result.data && result.data[0]);
+        modelViewer.setAttribute('src', modelUrl);
+        downloadModel.href = modelUrl;
+        downloadModel.setAttribute('download', 'room-model.glb');
+        resultCard.hidden = false;
+        setStatus('3D-модель готова. Посмотри её в браузере или скачай GLB.');
+      } catch (error) {
+        console.error(error);
+        setStatus('Не удалось создать 3D-модель. Проверь интернет и попробуй ещё раз.');
+      } finally {
+        processing = false;
+        recordButton.disabled = !stream;
+        cameraButton.disabled = false;
+        processButton.disabled = !(videoBlob || frames.length > 0);
+      }
     }
 
     function downloadBlob(blob, filename) {
@@ -355,6 +444,7 @@
     });
     recordButton.addEventListener('click', startRecording);
     stopButton.addEventListener('click', stopRecording);
+    processButton.addEventListener('click', processRecording);
     downloadVideoButton.addEventListener('click', () => {
       if (videoBlob) downloadBlob(videoBlob, 'room-video.' + videoExtension);
     });
@@ -369,7 +459,7 @@
         }));
         const zip = await createZip(files);
         downloadBlob(zip, 'room-frames.zip');
-        setStatus('ZIP с фото готов. Загрузи его в Polycam.');
+        setStatus('ZIP с фото готов.');
       } catch (error) {
         setStatus('Не удалось создать ZIP. Попробуй ещё раз.');
       } finally {
